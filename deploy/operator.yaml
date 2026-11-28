@@ -1,0 +1,105 @@
+# knock: one Deployment with two replicas. One replica leads and sends
+# the requests, and the other waits as a standby. The leader holds a
+# Lease in this namespace. When the leader stops, it releases the Lease
+# and the standby takes over within a retry period. When the leader's
+# node fails, the standby takes over once the Lease has gone a lease
+# duration without a renewal. Only the leader exports results, so a
+# standby's scrape holds none.
+#
+# The anti-affinity requires the replicas on different nodes, so one
+# node failure cannot stop both, and a cluster of one node runs one and
+# leaves the other Pending. The budget lets a drain stop one at a time.
+#
+# The pod keeps no state. It reads everything from the API server when
+# it starts to lead, and every request is due at once.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: knock
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knock
+spec:
+  replicas: 2
+  # A rollout stops a replica before it starts its replacement. A surge
+  # pod would find no node, because the anti-affinity takes one node per
+  # replica, and a cluster with no spare node would stall the rollout.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: knock
+  template:
+    metadata:
+      labels:
+        app: knock
+    spec:
+      serviceAccountName: knock
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: knock
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: knock
+          image: ghcr.io/chrisguidry/knock:latest
+          env:
+            # The Lease that the replicas elect a leader with is in
+            # knock's own namespace.
+            - name: OPERATOR_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            # To run more or fewer requests at once, patch in
+            # PROBE_CONCURRENCY.
+          ports:
+            - name: metrics
+              containerPort: 9200
+          # Ready unless this replica leads and has not yet listed what
+          # it watches.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 10
+          # The pod keeps serving its metrics while the Service and the
+          # scrape drop its address.
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: knock
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: knock

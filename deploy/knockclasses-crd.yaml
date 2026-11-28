@@ -1,0 +1,103 @@
+# A KnockClass holds requests that many Knocks share, such as the
+# requests that prove a sign-in gate still stands in front of a path.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: knockclasses.knock.guid.foo
+spec:
+  group: knock.guid.foo
+  names:
+    kind: KnockClass
+    listKind: KnockClassList
+    plural: knockclasses
+    singular: knockclass
+    shortNames: [kc]
+  scope: Cluster
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: "Requests that Knocks share. A Knock names the class and the paths to run it on, and each request runs on each of those paths, on each host of the Knock's Ingress."
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [requests]
+              properties:
+                requests:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [name, url]
+                    description: "One request. name, url, each header's value, and the response's headers and bodyContains are Go templates that read .Host, a host of the Knock's Ingress, and .Path, a path the Knock gives the class, or / for an inline request."
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                        description: "What the request proves, such as \"{{.Path}} is behind the sign-in gate\". It names the request in the series and in the Passing condition, so it must be unique on each host and Entrance once its template runs."
+                      url:
+                        type: string
+                        minLength: 1
+                        description: "The http or https URL to GET, such as https://{{.Host}}{{.Path}}."
+                      headers:
+                        type: array
+                        description: "Headers to send. A header named Host sets the Host header."
+                        items:
+                          type: object
+                          required: [name]
+                          x-kubernetes-validations:
+                            - rule: "[has(self.value), has(self.valueFrom)].exists_one(x, x)"
+                              message: "a header states exactly one of value and valueFrom"
+                          properties:
+                            name:
+                              type: string
+                              minLength: 1
+                            value:
+                              type: string
+                            valueFrom:
+                              type: object
+                              required: [secretKeyRef]
+                              description: "A key of a Secret in the Knock's namespace, read on every run, so a rotated token takes effect on the next one."
+                              properties:
+                                secretKeyRef:
+                                  type: object
+                                  required: [name, key]
+                                  properties:
+                                    name:
+                                      type: string
+                                    key:
+                                      type: string
+                      followRedirects:
+                        type: boolean
+                        description: "Follow redirects and judge the last response. False judges the first response, so a request can expect a redirect and its Location."
+                      gate:
+                        type: boolean
+                        description: "This request proves a sign-in gate stands in front of the site. A gate request that fails with a 2xx or 3xx answer means the gate may be gone, and pages at once."
+                      entrances:
+                        type: array
+                        description: "The Entrances the request goes through. Empty sends it through every Entrance that carries its scheme."
+                        items:
+                          type: string
+                      response:
+                        type: object
+                        description: "What the response must be for the request to pass."
+                        properties:
+                          status:
+                            type: array
+                            description: "The statuses that pass. Empty passes any 2xx or 3xx."
+                            items:
+                              type: integer
+                              minimum: 100
+                              maximum: 599
+                          headers:
+                            type: object
+                            description: "Headers the response must have, each with exactly this value."
+                            additionalProperties:
+                              type: string
+                          bodyContains:
+                            type: string
+                            description: "Text the first MiB of the body must contain."

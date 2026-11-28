@@ -1,0 +1,72 @@
+# Every pull request and every push to main runs the gate: gofmt, vet,
+# the race tests, and the coverage floor. release.yaml builds the image
+# beside this run and pushes it only when this run passes.
+#
+# There is no path filter. The tests are cheap, and a filter would have
+# to name every file that can break a build.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # setup-go keeps the module downloads and the build cache between
+      # runs, keyed on go.sum, so a run compiles only what changed.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The pinned promtool for the alert rules' tests, kept between runs
+      # under the key of its version.
+      - uses: actions/cache@v6
+        with:
+          path: .cache
+          key: promtool-${{ hashFiles('Makefile') }}
+
+      # The same target a workstation runs. The Makefile says why the
+      # coverage gate pins a toolchain and how it gets promtool, and
+      # .testcoverage.yml holds the floor.
+      - run: make test-go
+
+      # The kustomize base must build as a consumer takes it.
+      - run: kubectl kustomize deploy > /dev/null
+
+  # A real k3s cluster in Docker proves knock against the API that make
+  # test's fake stands in for. The timeout leaves headroom for a slower
+  # runner without letting a hang run long.
+  # ubuntu-26.04 already has Docker and kubectl, the only things
+  # e2e/run.sh needs besides what actions/checkout gives it.
+  e2e:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make e2e
+
+  # The one check that main requires. It fails unless every job it needs
+  # succeeded, so a job added to or renamed in this workflow counts
+  # without a change to the ruleset.
+  all-checks-passed:
+    name: All checks passed
+    if: ${{ always() }}
+    needs: [go, e2e]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 1
+    steps:
+      - name: Fail unless every needed job succeeded
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped') }}
+        run: exit 1

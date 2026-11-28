@@ -1,0 +1,22 @@
+# The Knock for one site: every host of the Ingress site takes both
+# classes, the gate on two paths, through every Entrance but the proxy,
+# which does not route this site.
+apiVersion: knock.guid.foo/v1
+kind: Knock
+metadata:
+  name: site
+  namespace: example
+spec:
+  ingressRef: site
+  interval: 5m
+  classes:
+    - https-redirect
+    - name: sign-in-gate
+      paths: [/, /api/reports]
+  skipEntrances:
+    proxy: "LAN-only: the proxy does not route this site"
+  requests:
+    - name: the health endpoint answers
+      url: https://{{.Host}}/healthz
+      response:
+        status: [200]

@@ -1,0 +1,195 @@
+# A Knock declares the requests that check one site from outside: that
+# each host answers, and that its sign-in gate is still closed.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: knocks.knock.guid.foo
+spec:
+  group: knock.guid.foo
+  names:
+    kind: Knock
+    listKind: KnockList
+    plural: knocks
+    singular: knock
+    shortNames: [kn]
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      # The status subresource splits spec and status into two write
+      # paths. People declare the spec; only knock writes status.
+      subresources:
+        status: {}
+      # The default view says whether the Knock expanded and whether its
+      # requests pass. kubectl get -o wide adds the reasons.
+      additionalPrinterColumns:
+        - name: Ingress
+          type: string
+          jsonPath: .spec.ingressRef
+        - name: Accepted
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Accepted")].status
+        - name: Passing
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Passing")].status
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+        - name: Reason
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Accepted")].reason
+          priority: 1
+        - name: Result
+          type: string
+          jsonPath: .status.conditions[?(@.type=="Passing")].reason
+          priority: 1
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: "The requests that check one site. Each request runs on each host of the Knock's Ingress, through each Entrance that carries its scheme, every interval."
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              properties:
+                ingressRef:
+                  type: string
+                  description: "An Ingress in the Knock's namespace. Its rules' hosts are the hosts the requests run on. Without one, each request runs once, and its URL names its host."
+                interval:
+                  type: string
+                  default: 5m
+                  description: "How often each request runs, as a Go duration. At least 1m."
+                  x-kubernetes-validations:
+                    - rule: "duration(self) >= duration('1m')"
+                      message: "interval is at least 1m"
+                classes:
+                  type: array
+                  description: "The KnockClasses to run: a class's name, or an object with its name and the paths to run it on. A class with no paths runs on /."
+                  # A structural schema cannot state "a string or an
+                  # object", and a field it cannot type has no CEL rule,
+                  # so knock checks each item when it reads the Knock.
+                  items:
+                    x-kubernetes-preserve-unknown-fields: true
+                skipEntrances:
+                  type: object
+                  description: "Entrances this Knock's requests do not go through, each with the reason, such as \"LAN-only: the proxy does not route this host\"."
+                  additionalProperties:
+                    type: string
+                    minLength: 1
+                requests:
+                  type: array
+                  description: "Requests of this Knock alone, with the same fields as a class's."
+                  items:
+                    type: object
+                    required: [name, url]
+                    description: "One request. name, url, each header's value, and the response's headers and bodyContains are Go templates that read .Host, a host of the Knock's Ingress, and .Path, a path the Knock gives the class, or / for an inline request."
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                        description: "What the request proves, such as \"{{.Path}} is behind the sign-in gate\". It names the request in the series and in the Passing condition, so it must be unique on each host and Entrance once its template runs."
+                      url:
+                        type: string
+                        minLength: 1
+                        description: "The http or https URL to GET, such as https://{{.Host}}{{.Path}}."
+                      headers:
+                        type: array
+                        description: "Headers to send. A header named Host sets the Host header."
+                        items:
+                          type: object
+                          required: [name]
+                          x-kubernetes-validations:
+                            - rule: "[has(self.value), has(self.valueFrom)].exists_one(x, x)"
+                              message: "a header states exactly one of value and valueFrom"
+                          properties:
+                            name:
+                              type: string
+                              minLength: 1
+                            value:
+                              type: string
+                            valueFrom:
+                              type: object
+                              required: [secretKeyRef]
+                              description: "A key of a Secret in the Knock's namespace, read on every run, so a rotated token takes effect on the next one."
+                              properties:
+                                secretKeyRef:
+                                  type: object
+                                  required: [name, key]
+                                  properties:
+                                    name:
+                                      type: string
+                                    key:
+                                      type: string
+                      followRedirects:
+                        type: boolean
+                        description: "Follow redirects and judge the last response. False judges the first response, so a request can expect a redirect and its Location."
+                      gate:
+                        type: boolean
+                        description: "This request proves a sign-in gate stands in front of the site. A gate request that fails with a 2xx or 3xx answer means the gate may be gone, and pages at once."
+                      entrances:
+                        type: array
+                        description: "The Entrances the request goes through. Empty sends it through every Entrance that carries its scheme."
+                        items:
+                          type: string
+                      response:
+                        type: object
+                        description: "What the response must be for the request to pass."
+                        properties:
+                          status:
+                            type: array
+                            description: "The statuses that pass. Empty passes any 2xx or 3xx."
+                            items:
+                              type: integer
+                              minimum: 100
+                              maximum: 599
+                          headers:
+                            type: object
+                            description: "Headers the response must have, each with exactly this value."
+                            additionalProperties:
+                              type: string
+                          bodyContains:
+                            type: string
+                            description: "Text the first MiB of the body must contain."
+            status:
+              type: object
+              properties:
+                conditions:
+                  type: array
+                  description: "Accepted says whether the Knock expanded to requests, and why not. Passing says whether every request passed on its last run, and names each one that did not."
+                  items:
+                    type: object
+                    required: [type, status, lastTransitionTime]
+                    properties:
+                      type:
+                        type: string
+                      status:
+                        type: string
+                        enum: ["True", "False", "Unknown"]
+                      observedGeneration:
+                        type: integer
+                      reason:
+                        type: string
+                      message:
+                        type: string
+                      lastTransitionTime:
+                        type: string
+                        format: date-time
+                requests:
+                  type: array
+                  description: "Every request the Knock expanded to."
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      host:
+                        type: string
+                      entrance:
+                        type: string
+                      url:
+                        type: string
+                      lastSuccess:
+                        type: string
+                        format: date-time
+                        description: "Set while the request fails: when it last passed, or when knock began running it. A new leader starts the request's outage from it."

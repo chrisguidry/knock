@@ -1,0 +1,183 @@
+# The alerts on knock's series.
+#
+# Only the leader exports results, and a failover moves every series to
+# another pod. The recording rules first take pod, instance, container,
+# and endpoint off each series, so an alert's identity is the request,
+# and a failover neither resolves a page nor restarts its for:. While
+# both pods hold a series for a moment, the recording keeps the larger
+# value, so the later last run and last success win.
+#
+# A failed request lands in one alert by what it got:
+#
+#   - KnockAnsweredOpen: a gate request got a 2xx or 3xx that failed its
+#     expectations, so the site answered and its gate may be gone.
+#   - KnockDown: no answer, or a 5xx.
+#   - KnockMismatch: any other answer that failed.
+#   - KnockConfigError: knock could not send the request at all.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: knock
+  namespace: knock
+  labels:
+    app.kubernetes.io/name: knock
+spec:
+  groups:
+    - name: knock-series
+      rules:
+        - record: knock:request_success
+          expr: max without (pod, instance, container, endpoint) (knock_request_success)
+        - record: knock:request_status_code
+          expr: max without (pod, instance, container, endpoint) (knock_request_status_code)
+        - record: knock:request_last_run_timestamp_seconds
+          expr: max without (pod, instance, container, endpoint) (knock_request_last_run_timestamp_seconds)
+        - record: knock:request_last_success_timestamp_seconds
+          expr: max without (pod, instance, container, endpoint) (knock_request_last_success_timestamp_seconds)
+        - record: knock:request_config_error
+          expr: max without (pod, instance, container, endpoint) (knock_request_config_error)
+        - record: knock:interval_seconds
+          expr: max without (pod, instance, container, endpoint) (knock_interval_seconds)
+        - record: knock:accepted
+          expr: min without (pod, instance, container, endpoint) (knock_accepted)
+        - record: knock:uncovered_host
+          expr: max without (pod, instance, container, endpoint) (knock_uncovered_host)
+
+    - name: knock
+      rules:
+        # A gate that is missing exposes what it guarded, so this pages
+        # a short while after the first failed run, without waiting for
+        # a second run.
+        - alert: KnockAnsweredOpen
+          expr: |
+            knock:request_success{gate="true"} == 0
+            and on (namespace, knock, host, request, entrance, gate)
+            (knock:request_status_code >= 200 < 400)
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} answered {{ $labels.request }} without its gate"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
+
+        # A request is down once its last success is more than one of
+        # its Knock's intervals and the margin old, so the alert takes the
+        # same time to fire after an outage starts whatever the interval.
+        # The margin covers a run's own length and the scrape, and at the
+        # default interval it lets the run after one failed run pass
+        # before anything pages.
+        - alert: KnockDown
+          expr: |
+            knock:request_success == 0
+            and on (namespace, knock, host, request, entrance, gate)
+            (knock:request_status_code == 0 or knock:request_status_code >= 500)
+            and on (namespace, knock, host, request, entrance, gate)
+            (
+              time() - knock:request_last_success_timestamp_seconds
+              > on (namespace, knock) group_left
+              300 + knock:interval_seconds
+            )
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ $labels.host }} is down through {{ $labels.entrance }}"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+
+        # The same wait as KnockDown, for an answer that failed and that
+        # KnockAnsweredOpen does not take. A request knock could not send
+        # has no status, and KnockConfigError takes it.
+        - alert: KnockMismatch
+          expr: |
+            (
+              knock:request_success == 0
+              unless on (namespace, knock, host, request, entrance, gate)
+              (knock:request_status_code == 0 or knock:request_status_code >= 500)
+              unless on (namespace, knock, host, request, entrance, gate)
+              (knock:request_success{gate="true"} and on (namespace, knock, host, request, entrance, gate) (knock:request_status_code >= 200 < 400))
+              unless on (namespace, knock, host, request, entrance, gate)
+              (knock:request_config_error == 1)
+            )
+            and on (namespace, knock, host, request, entrance, gate)
+            (
+              time() - knock:request_last_success_timestamp_seconds
+              > on (namespace, knock) group_left
+              300 + knock:interval_seconds
+            )
+          for: 1m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} answered {{ $labels.request }} unexpectedly"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, and has not passed in more than an interval. The Knock's Passing condition says what was wrong."
+
+        # The request says nothing about its site, so this warns and
+        # never counts as an outage.
+        - alert: KnockConfigError
+          expr: knock:request_config_error == 1
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "knock cannot send {{ $labels.request }} to {{ $labels.host }}"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} cannot be sent because of its configuration, such as a Secret that is missing or not labelled knock.guid.foo/readable: \"true\", or an Entrance address that is not a host. The Knock's Passing condition says which."
+
+        # knock_interval_seconds is the Knock's own interval, so a Knock
+        # that runs every hour is stale after two hours, not ten minutes.
+        - alert: KnockStale
+          expr: |
+            time() - knock:request_last_run_timestamp_seconds
+            > on (namespace, knock) group_left
+            2 * knock:interval_seconds
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.request }} on {{ $labels.host }} has not run in two intervals"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} has not finished a run in twice its interval. knock's log says why."
+
+        - alert: KnockNotAccepted
+          expr: knock:accepted == 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Knock {{ $labels.namespace }}/{{ $labels.knock }} is not accepted"
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }} is not accepted. Its Accepted condition says why: it does not decode, a class, an Entrance, or the Ingress it names is missing, two requests share a name, or it expands to nothing. It runs the requests it last accepted for a while, then none."
+
+        - alert: KnockUncoveredHost
+          expr: knock:uncovered_host == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.host }} has no Knock"
+            description: "Ingress {{ $labels.namespace }}/{{ $labels.ingress }} serves {{ $labels.host }}, and no Knock names the Ingress or sends a request to the host. Add a Knock, or annotate the Ingress with knock.guid.foo/exempt and the reason it needs none."
+
+        # knock_leader is 1 on the one replica that holds the Lease and
+        # runs the requests. Without it no request runs and no other
+        # knock alert can fire, whether knock is gone, crashing, or no
+        # replica can take the Lease.
+        - alert: KnockAbsent
+          expr: absent(knock_leader == 1)
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "knock is not running"
+            description: "No replica of knock holds its Lease and exports knock_leader 1, so no Knock's requests run and no knock alert can fire. Look at knock's Deployment, its pods' logs, and its Lease."
+
+        # The leader runs a pass at least every backstop interval, so a
+        # leader with no passes is stuck: it holds the Lease, and its
+        # Knocks' series stop moving without any of them going stale at
+        # once.
+        - alert: KnockStuck
+          expr: |
+            knock_leader == 1
+            unless on (namespace, pod)
+            sum by (namespace, pod) (rate(knock_passes_total[5m])) > 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "knock's leader {{ $labels.pod }} has stopped its passes"
+            description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} holds knock's Lease and has finished no reconcile pass in five minutes, so no Knock changes and no request starts or stops. Its log says what it last did."

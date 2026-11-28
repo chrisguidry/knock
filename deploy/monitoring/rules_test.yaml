@@ -1,0 +1,316 @@
+# promtool's tests of the rules in prometheusrule.yaml. api_rules_test.go
+# copies the rule groups out of the PrometheusRule into rules.yaml beside
+# a copy of this file, then runs `promtool test rules` on it, so `make
+# test` runs these.
+#
+# Every case runs on a one-minute clock that starts at 0, so a
+# timestamp series holds seconds from that start. Each series carries
+# the pod that exported it, as a scrape adds it.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+
+tests:
+  # A gate request that fails with a 2xx or a 3xx pages within minutes, and a
+  # request that is not a gate does not.
+  - interval: 1m
+    input_series:
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="/ is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '1 0x10'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="/ is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '200x11'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="/ is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '0x11'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="/old is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '1 0x10'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="/old is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '302x11'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="/old is gated",entrance="lan",gate="true",pod="knock-a"}'
+        values: '0x11'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '1 0x10'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '200x11'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x11'
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '300x11'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: KnockAnsweredOpen
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: KnockAnsweredOpen
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "/ is gated", entrance: lan, gate: "true"}
+            exp_annotations:
+              summary: "example.com answered / is gated without its gate"
+              description: "Knock example/site: the request \"/ is gated\" to example.com through Entrance lan is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "/old is gated", entrance: lan, gate: "true"}
+            exp_annotations:
+              summary: "example.com answered /old is gated without its gate"
+              description: "Knock example/site: the request \"/old is gated\" to example.com through Entrance lan is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
+      - eval_time: 4m
+        alertname: KnockDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: KnockMismatch
+        exp_alerts: []
+
+  # At the default interval, one failed run that the next run recovers
+  # from pages nothing, and an outage pages a few minutes after its
+  # second failed run.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '300x20'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="blip",entrance="lan",gate="false",pod="knock-a"}'
+        values: '1x4 0x4 1x10'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="blip",entrance="lan",gate="false",pod="knock-a"}'
+        values: '200x4 502x4 200x10'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="blip",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x9 600x10'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '1x4 0x15'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '200x4 0x15'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x19'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KnockDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KnockDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "example.com is down through lan"
+              description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+
+  # An hourly Knock pages the same few minutes after its outage starts
+  # as one on the default interval.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="hourly",pod="knock-a"}'
+        values: '3600x70'
+      - series: 'knock_request_success{namespace="example",knock="hourly",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '1x59 0x10'
+      - series: 'knock_request_status_code{namespace="example",knock="hourly",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '200x59 503x10'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="hourly",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x69'
+    alert_rule_test:
+      - eval_time: 64m
+        alertname: KnockDown
+        exp_alerts: []
+      - eval_time: 67m
+        alertname: KnockDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: hourly, host: example.com, request: "home", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "example.com is down through lan"
+              description: "Knock example/hourly: the request \"home\" to example.com through Entrance lan got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+
+  # A failover moves an outage's series from knock-a to knock-b at 13m,
+  # and the new leader carries the last success on. The page that fired
+  # at 12m keeps firing, with no pod in its labels.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '300x13 stale'
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-b"}'
+        values: '_x13 300x6'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '1x4 0x8 stale'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '200x4 0x8 stale'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x12 stale'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-b"}'
+        values: '_x13 0x6'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-b"}'
+        values: '_x13 0x6'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="outage",entrance="lan",gate="false",pod="knock-b"}'
+        values: '_x13 0x6'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KnockDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "example.com is down through lan"
+              description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+      - eval_time: 13m
+        alertname: KnockDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "example.com is down through lan"
+              description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+      - eval_time: 14m
+        alertname: KnockDown
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "example.com is down through lan"
+              description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+
+  # A failed answer that is not an open gate waits like KnockDown, and
+  # its status keeps it out of the other alerts.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '300x20'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="http redirects",entrance="direct",gate="false",pod="knock-a"}'
+        values: '1x4 0x15'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="http redirects",entrance="direct",gate="false",pod="knock-a"}'
+        values: '301x4 302x15'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="http redirects",entrance="direct",gate="false",pod="knock-a"}'
+        values: '0x19'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="/api asks for a token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '1x4 0x15'
+      - series: 'knock_request_status_code{namespace="example",knock="site",host="example.com",request="/api asks for a token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '401x4 403x15'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="/api asks for a token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '0x19'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: KnockMismatch
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KnockMismatch
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "/api asks for a token", entrance: lan, gate: "true"}
+            exp_annotations:
+              summary: "example.com answered /api asks for a token unexpectedly"
+              description: "Knock example/site: the request \"/api asks for a token\" to example.com through Entrance lan got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, and has not passed in more than an interval. The Knock's Passing condition says what was wrong."
+          - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "http redirects", entrance: direct, gate: "false"}
+            exp_annotations:
+              summary: "example.com answered http redirects unexpectedly"
+              description: "Knock example/site: the request \"http redirects\" to example.com through Entrance direct got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, and has not passed in more than an interval. The Knock's Passing condition says what was wrong."
+      - eval_time: 12m
+        alertname: KnockDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KnockAnsweredOpen
+        exp_alerts: []
+
+  # A request knock cannot send has no status. It warns as a config
+  # error, and no outage alert reads it.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '300x20'
+      - series: 'knock_request_success{namespace="example",knock="site",host="example.com",request="token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '1x4 0x15'
+      - series: 'knock_request_last_success_timestamp_seconds{namespace="example",knock="site",host="example.com",request="token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '0x19'
+      - series: 'knock_request_config_error{namespace="example",knock="site",host="example.com",request="token",entrance="lan",gate="true",pod="knock-a"}'
+        values: '0x4 1x15'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KnockConfigError
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "token", entrance: lan, gate: "true"}
+            exp_annotations:
+              summary: "knock cannot send token to example.com"
+              description: "Knock example/site: the request \"token\" to example.com through Entrance lan cannot be sent because of its configuration, such as a Secret that is missing or not labelled knock.guid.foo/readable: \"true\", or an Entrance address that is not a host. The Knock's Passing condition says which."
+      - eval_time: 12m
+        alertname: KnockDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KnockMismatch
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: KnockAnsweredOpen
+        exp_alerts: []
+
+  # A request whose last run is older than twice its interval is stale.
+  - interval: 1m
+    input_series:
+      - series: 'knock_interval_seconds{namespace="example",knock="site",pod="knock-a"}'
+        values: '60x20'
+      - series: 'knock_request_last_run_timestamp_seconds{namespace="example",knock="site",host="example.com",request="home",entrance="lan",gate="false",pod="knock-a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: KnockStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: KnockStale
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "home", entrance: lan, gate: "false"}
+            exp_annotations:
+              summary: "home on example.com has not run in two intervals"
+              description: "Knock example/site: the request \"home\" to example.com through Entrance lan has not finished a run in twice its interval. knock's log says why."
+
+  - interval: 1m
+    input_series:
+      - series: 'knock_accepted{namespace="example",knock="broken",pod="knock-a"}'
+        values: '0x15'
+      - series: 'knock_uncovered_host{namespace="example",ingress="forgotten",host="forgotten.example.com",pod="knock-a"}'
+        values: '1x35'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: KnockNotAccepted
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: example, knock: broken}
+            exp_annotations:
+              summary: "Knock example/broken is not accepted"
+              description: "Knock example/broken is not accepted. Its Accepted condition says why: it does not decode, a class, an Entrance, or the Ingress it names is missing, two requests share a name, or it expands to nothing. It runs the requests it last accepted for a while, then none."
+      - eval_time: 31m
+        alertname: KnockUncoveredHost
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: example, ingress: forgotten, host: forgotten.example.com}
+            exp_annotations:
+              summary: "forgotten.example.com has no Knock"
+              description: "Ingress example/forgotten serves forgotten.example.com, and no Knock names the Ingress or sends a request to the host. Add a Knock, or annotate the Ingress with knock.guid.foo/exempt and the reason it needs none."
+
+  # knock pages when no replica leads, and not while a standby waits
+  # beside the leader.
+  - interval: 1m
+    input_series:
+      - series: 'knock_leader{namespace="knock",pod="knock-a"}'
+        values: '1x5 0x15'
+      - series: 'knock_leader{namespace="knock",pod="knock-b"}'
+        values: '0x20'
+      - series: 'knock_passes_total{namespace="knock",pod="knock-a",cause="backstop"}'
+        values: '0+2x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: KnockAbsent
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: KnockAbsent
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "knock is not running"
+              description: "No replica of knock holds its Lease and exports knock_leader 1, so no Knock's requests run and no knock alert can fire. Look at knock's Deployment, its pods' logs, and its Lease."
+      - eval_time: 5m
+        alertname: KnockStuck
+        exp_alerts: []
+
+  # A leader whose passes stop pages, and a standby with no passes does
+  # not.
+  - interval: 1m
+    input_series:
+      - series: 'knock_leader{namespace="knock",pod="knock-a"}'
+        values: '1x30'
+      - series: 'knock_leader{namespace="knock",pod="knock-b"}'
+        values: '0x30'
+      - series: 'knock_passes_total{namespace="knock",pod="knock-a",cause="backstop"}'
+        values: '0+2x5 10x25'
+      - series: 'knock_passes_total{namespace="knock",pod="knock-b",cause="backstop"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: KnockStuck
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: KnockStuck
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: knock, pod: knock-a}
+            exp_annotations:
+              summary: "knock's leader knock-a has stopped its passes"
+              description: "Pod knock/knock-a holds knock's Lease and has finished no reconcile pass in five minutes, so no Knock changes and no request starts or stops. Its log says what it last did."

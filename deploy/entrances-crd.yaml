@@ -1,0 +1,51 @@
+# An Entrance is a way in to the hosts that Knocks check, such as the
+# LAN address of the ingress controller or a public proxy. Every request
+# goes through every Entrance that carries its scheme, so one site is
+# checked from each place its visitors come from.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: entrances.knock.guid.foo
+spec:
+  group: knock.guid.foo
+  names:
+    kind: Entrance
+    listKind: EntranceList
+    plural: entrances
+    singular: entrance
+  scope: Cluster
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Address
+          type: string
+          jsonPath: .spec.address
+        - name: Schemes
+          type: string
+          jsonPath: .spec.schemes
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: "A way in to the hosts that Knocks check. An empty spec resolves each host as any visitor would."
+          properties:
+            spec:
+              type: object
+              properties:
+                address:
+                  type: string
+                  description: "A host or host:port to dial in place of the request's host. The Host header and the TLS server name stay the request's host, so the request reaches the same site by this path. A host with no port takes the URL's port."
+                tlsVerify:
+                  type: boolean
+                  default: true
+                  description: "False accepts any certificate, for an address whose certificate does not name the hosts behind it."
+                schemes:
+                  type: array
+                  description: "The URL schemes this Entrance carries. Empty carries http and https."
+                  items:
+                    type: string
+                    enum: [http, https]

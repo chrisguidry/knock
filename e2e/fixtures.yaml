@@ -1,0 +1,103 @@
+# The e2e cluster has no sites of its own, so every Knock here reaches
+# the cluster's API server through the Entrance api, which dials the
+# kubernetes Service in place of each request's host. The API server
+# answers any host name over TLS with its own certificate, so the
+# Entrance turns verification off.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: knock
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: example
+---
+apiVersion: knock.guid.foo/v1
+kind: Entrance
+metadata:
+  name: api
+spec:
+  address: kubernetes.default.svc.cluster.local:443
+  tlsVerify: false
+  schemes: [https]
+---
+apiVersion: knock.guid.foo/v1
+kind: KnockClass
+metadata:
+  name: answers
+spec:
+  requests:
+    # An anonymous request to the API server's version endpoint is
+    # allowed or refused depending on the cluster's settings, and
+    # either answer proves it reached the API server.
+    - name: "{{.Path}} answers"
+      url: https://{{.Host}}{{.Path}}
+      response:
+        status: [200, 401, 403]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: site
+  namespace: example
+spec:
+  rules:
+    - host: site.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: forgotten
+  namespace: example
+spec:
+  rules:
+    - host: forgotten.example.com
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: private
+  namespace: example
+  annotations:
+    knock.guid.foo/exempt: "reachable only from the e2e cluster"
+spec:
+  rules:
+    - host: private.example.com
+---
+# Passes: the class on two paths of the Ingress site's host.
+apiVersion: knock.guid.foo/v1
+kind: Knock
+metadata:
+  name: site
+  namespace: example
+spec:
+  ingressRef: site
+  interval: 1m
+  classes:
+    - name: answers
+      paths: [/version, /livez]
+---
+# Fails: the API server never answers 418.
+apiVersion: knock.guid.foo/v1
+kind: Knock
+metadata:
+  name: teapot
+  namespace: example
+spec:
+  interval: 1m
+  requests:
+    - name: the API server is a teapot
+      url: https://teapot.example.com/version
+      response:
+        status: [418]
+---
+# Refused: it names a class that does not exist.
+apiVersion: knock.guid.foo/v1
+kind: Knock
+metadata:
+  name: missing-class
+  namespace: example
+spec:
+  ingressRef: site
+  classes: [nowhere]

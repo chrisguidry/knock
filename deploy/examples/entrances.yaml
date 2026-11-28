@@ -1,0 +1,26 @@
+# Three ways in. direct resolves each host as any visitor would. lan
+# dials the ingress controller's LAN address, whose certificate names
+# none of the hosts behind it. proxy dials a public proxy that carries
+# only https.
+apiVersion: knock.guid.foo/v1
+kind: Entrance
+metadata:
+  name: direct
+spec: {}
+---
+apiVersion: knock.guid.foo/v1
+kind: Entrance
+metadata:
+  name: lan
+spec:
+  address: ingress.example.net
+  tlsVerify: false
+  schemes: [https]
+---
+apiVersion: knock.guid.foo/v1
+kind: Entrance
+metadata:
+  name: proxy
+spec:
+  address: proxy.example.net
+  schemes: [https]

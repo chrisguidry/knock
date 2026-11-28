@@ -1,0 +1,69 @@
+# knock's permissions. Entrances and KnockClasses are cluster-scoped, and
+# a Knock or an Ingress can be in any namespace, so these are in a
+# ClusterRole. The Lease for leader election is in a Role in knock's
+# namespace.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: knock
+rules:
+  - apiGroups: [knock.guid.foo]
+    resources: [entrances, knockclasses, knocks]
+    verbs: [get, list, watch]
+  # Status is written with server-side apply, which is a patch.
+  - apiGroups: [knock.guid.foo]
+    resources: [knocks/status]
+    verbs: [patch]
+  # A Knock's hosts come from its Ingress, and every Ingress is read to
+  # find the hosts that no Knock covers.
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  # knock reads a Secret by name on each run of a request whose header
+  # value comes from one. It does not list or watch Secrets, so it holds
+  # no Secret in memory between runs. RBAC cannot limit a get to some
+  # Secrets, so knock itself sends only a Secret labelled
+  # knock.guid.foo/readable: "true", in the Knock's own namespace.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: knock
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: knock
+# The subject states no namespace. kustomize fills in the namespace of
+# the kustomization that takes this base, so the binding follows the
+# ServiceAccount when that kustomization sets its own namespace.
+subjects:
+  - kind: ServiceAccount
+    name: knock
+---
+# The replicas elect a leader through one Lease in knock's own
+# namespace. The first replica creates it, and the leader renews and
+# releases it with a merge patch.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: knock
+rules:
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: knock
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: knock
+subjects:
+  - kind: ServiceAccount
+    name: knock

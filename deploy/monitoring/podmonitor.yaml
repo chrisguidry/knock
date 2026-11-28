@@ -1,0 +1,22 @@
+# A component's resources do not take the base's namespace, so the
+# PodMonitor names its own. A kustomization that takes the component
+# and sets a namespace moves it with knock.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: knock
+  namespace: knock
+  labels:
+    app.kubernetes.io/name: knock
+spec:
+  selector:
+    matchLabels:
+      app: knock
+  podMetricsEndpoints:
+    - port: metrics
+      # knock's series carry the namespace of the Knock or the Ingress
+      # they report on. Without honorLabels, Prometheus would set
+      # namespace to knock's own and move the series' value to
+      # exported_namespace, and every alert would name the wrong
+      # namespace.
+      honorLabels: true

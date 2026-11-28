@@ -1,0 +1,31 @@
+# Two classes most sites take. https-redirect proves plain http sends a
+# visitor to https. sign-in-gate proves each path it runs on answers
+# with the sign-in page, not with the application behind it, and is a
+# gate request, so an answer without the sign-in page pages at once.
+apiVersion: knock.guid.foo/v1
+kind: KnockClass
+metadata:
+  name: https-redirect
+spec:
+  requests:
+    - name: http redirects to https
+      url: http://{{.Host}}/
+      entrances: [direct]
+      response:
+        status: [301, 308]
+        headers:
+          Location: https://{{.Host}}/
+---
+apiVersion: knock.guid.foo/v1
+kind: KnockClass
+metadata:
+  name: sign-in-gate
+spec:
+  requests:
+    - name: "{{.Path}} is behind the sign-in gate"
+      url: https://{{.Host}}{{.Path}}
+      followRedirects: true
+      gate: true
+      response:
+        status: [200]
+        bodyContains: "<form action=\"/sign-in\""

@@ -1,0 +1,46 @@
+# The kustomize base for knock.
+#
+# Take this base through your own GitOps, with your own patches, or read
+# it and write your own manifests. Pin it to a release tag, the same
+# version as the image:
+#
+#   resources:
+#     - https://github.com/chrisguidry/knock//deploy?ref=<version>
+#   images:
+#     - name: ghcr.io/chrisguidry/knock
+#       newTag: <version>
+#
+# With Flux, follow oci://ghcr.io/chrisguidry/knock-deploy instead: each
+# version publishes this directory there with newTag below set to it, so
+# the manifests and the image arrive in one revision. The release
+# workflow sets the line that reads "newTag: latest", so keep that line
+# as it is.
+#
+# The base does not create a namespace. Whoever runs the cluster decides
+# which namespace knock runs in, and which object owns it, so a
+# kustomization that removes knock never deletes a namespace that other
+# workloads share. Create the namespace first, or set your own: the
+# ServiceAccount and the ClusterRoleBinding's subject follow it.
+#
+# The base declares no Entrance and no KnockClass. Each cluster's ways
+# in and its sign-in pages are its own; deploy/examples/ shows some.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: knock
+
+resources:
+  - entrances-crd.yaml
+  - knockclasses-crd.yaml
+  - knocks-crd.yaml
+  - rbac.yaml
+  - operator.yaml
+
+labels:
+  - includeSelectors: false
+    pairs:
+      app.kubernetes.io/name: knock
+
+images:
+  - name: ghcr.io/chrisguidry/knock
+    newTag: latest

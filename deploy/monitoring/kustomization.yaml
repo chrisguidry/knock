@@ -1,0 +1,16 @@
+# The monitoring component adds a PodMonitor for knock's metrics and the
+# PrometheusRule that pages on them, and changes nothing in the base. A
+# cluster without the Prometheus Operator does not take it.
+#
+# Take it beside the base:
+#
+#   resources:
+#     - https://github.com/chrisguidry/knock//deploy?ref=<version>
+#   components:
+#     - https://github.com/chrisguidry/knock//deploy/monitoring?ref=<version>
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - podmonitor.yaml
+  - prometheusrule.yaml
