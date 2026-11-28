@@ -35,6 +35,9 @@ func (target *probeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "Welcome to example.com")
 	case "/moved":
 		http.Redirect(w, r, "https://example.com/", http.StatusMovedPermanently)
+	case "/tagged":
+		w.Header().Add("X-Tag", "first")
+		w.Header().Add("X-Tag", "second")
 	case "/sign-in":
 		http.Redirect(w, r, "/echo", http.StatusFound)
 	case "/absolute":
@@ -211,6 +214,16 @@ func TestHTTPProbeResults(t *testing.T) {
 			KnockRequest{URL: "{http}/", Response: ResponseExpectation{
 				Headers: map[string]string{"Location": "https://example.com/"}}},
 			200, `header Location is missing, want "https://example.com/"`},
+		{"header repeated, the expected value is the second",
+			KnockRequest{URL: "{http}/tagged", Response: ResponseExpectation{
+				Headers: map[string]string{"x-tag": "second"}}}, 200, ""},
+		{"header repeated, the expected value is the first",
+			KnockRequest{URL: "{http}/tagged", Response: ResponseExpectation{
+				Headers: map[string]string{"X-Tag": "first"}}}, 200, ""},
+		{"header repeated, the expected value is neither",
+			KnockRequest{URL: "{http}/tagged", Response: ResponseExpectation{
+				Headers: map[string]string{"X-Tag": "third"}}},
+			200, `header X-Tag has values "first", "second", want "third"`},
 		{"body contains the text",
 			KnockRequest{URL: "{http}/", Response: ResponseExpectation{BodyContains: "Welcome"}}, 200, ""},
 		{"body lacks the text",
