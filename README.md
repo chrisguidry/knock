@@ -44,6 +44,28 @@ to the same version, so the manifests and the image move in one revision.
 The `deploy/monitoring` component adds a PodMonitor and the
 PrometheusRule, for a cluster that runs the Prometheus Operator.
 
+Check that your Prometheus selects both. Its `podMonitorSelector` and
+`ruleSelector` pick objects by label, and the component sets none beyond
+`app.kubernetes.io/name: knock`. A Prometheus that skips the
+PrometheusRule still scrapes every result, so knock looks healthy while
+no alert can fire. Patch on the labels your Prometheus selects:
+
+```yaml
+patches:
+  - target:
+      kind: PrometheusRule
+    patch: |
+      apiVersion: monitoring.coreos.com/v1
+      kind: PrometheusRule
+      metadata:
+        name: knock
+        labels:
+          enabled: "true"
+```
+
+Then confirm that Prometheus has the rules: `count(knock:request_success)`
+returns a value once they load.
+
 The environment of the container takes:
 
 | Variable | Default | Meaning |
