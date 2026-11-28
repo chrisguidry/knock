@@ -59,12 +59,12 @@ spec:
             summary: "{{ $labels.host }} answered {{ $labels.request }} without its gate"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
 
-        # A request is down once its last success is more than one of
-        # its Knock's intervals and the margin old, so the alert takes the
-        # same time to fire after an outage starts whatever the interval.
-        # The margin covers a run's own length and the scrape, and at the
-        # default interval it lets the run after one failed run pass
-        # before anything pages.
+        # A request is down once its last success is more than two of its
+        # Knock's intervals and the margin old, which takes two failed runs
+        # in a row at any interval: after one failed run, the next run
+        # lands before the last success is two intervals old, and a pass
+        # resets it. The margin covers that run's own length and the
+        # scrape that reads its result.
         - alert: KnockDown
           expr: |
             knock:request_success == 0
@@ -74,14 +74,14 @@ spec:
             (
               time() - knock:request_last_success_timestamp_seconds
               > on (namespace, knock) group_left
-              300 + knock:interval_seconds
+              60 + 2 * knock:interval_seconds
             )
           for: 1m
           labels:
             severity: critical
           annotations:
             summary: "{{ $labels.host }} is down through {{ $labels.entrance }}"
-            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got no answer or a 5xx, and has not passed in more than an interval. The Knock's Passing condition has the error."
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
 
         # The same wait as KnockDown, for an answer that failed and that
         # KnockAnsweredOpen does not take. A request knock could not send
@@ -101,14 +101,14 @@ spec:
             (
               time() - knock:request_last_success_timestamp_seconds
               > on (namespace, knock) group_left
-              300 + knock:interval_seconds
+              60 + 2 * knock:interval_seconds
             )
           for: 1m
           labels:
             severity: warning
           annotations:
             summary: "{{ $labels.host }} answered {{ $labels.request }} unexpectedly"
-            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, and has not passed in more than an interval. The Knock's Passing condition says what was wrong."
+            description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, on two runs in a row. The Knock's Passing condition says what was wrong."
 
         # The request says nothing about its site, so this warns and
         # never counts as an outage.

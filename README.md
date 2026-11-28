@@ -245,7 +245,7 @@ It sorts each failure by what the request got:
 | Alert | Fires when |
 | --- | --- |
 | `KnockAnsweredOpen` | A gate request failed with a 2xx or 3xx: the site answered, and the gate may be gone. |
-| `KnockDown` | A request failed with no answer or a 5xx, and its last success is more than its interval and a margin old. |
+| `KnockDown` | A request failed with no answer or a 5xx, and its last success is more than two intervals and a margin old. |
 | `KnockMismatch` | A request failed with any other answer, such as a wrong redirect, and its last success is as old. |
 | `KnockConfigError` | knock cannot send a request, such as for a Secret it may not read. |
 | `KnockStale` | A request has not run in twice its Knock's interval. |
@@ -255,9 +255,11 @@ It sorts each failure by what the request got:
 | `KnockStuck` | The leader has finished no pass in five minutes. |
 
 `KnockDown` and `KnockMismatch` measure an outage from the last success,
-so they fire the same few minutes after an outage starts whatever the
-Knock's interval. At the default interval, one failed run that the next
-run recovers from pages nothing.
+and fire once it is more than two of the Knock's intervals and a minute
+old. That takes two failed runs in a row at any interval, so one failed
+run that the next run recovers from pages nothing. At the default
+interval, an outage pages about eight minutes after its first failed
+run. `KnockAnsweredOpen` does not wait for a second run.
 
 ## Replicas and failover
 
