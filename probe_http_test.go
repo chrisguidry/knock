@@ -68,6 +68,10 @@ func (target *probeTarget) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, strings.Repeat("a", bodyLimit), "Welcome")
 	case "/slow":
 		<-r.Context().Done()
+	case "/stalled":
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	}
 }
 
@@ -271,6 +275,19 @@ func TestHTTPProbeTimesTheRequest(t *testing.T) {
 func TestHTTPProbeGivesUpOnATargetThatDoesNotAnswer(t *testing.T) {
 	h := startProbeTargets(t)
 	p := h.prober(KnockRequest{URL: "{http}/slow"}, EntranceSpec{}, h.roots)
+	p.timeout = 50 * time.Millisecond
+
+	result := p.probe(t.Context())
+
+	mustMatch(t, outcome(result), probeResult{reason: "no answer within 50ms"})
+}
+
+// A site that sends its headers and then stalls has not answered, so
+// a gate request to it lands in KnockDown, not in KnockAnsweredOpen,
+// which reads any status from 200 to 399 as an open gate.
+func TestHTTPProbeCountsAStalledBodyAsNoAnswer(t *testing.T) {
+	h := startProbeTargets(t)
+	p := h.prober(KnockRequest{URL: "{http}/stalled", Response: ResponseExpectation{BodyContains: "Sign in"}}, EntranceSpec{}, h.roots)
 	p.timeout = 50 * time.Millisecond
 
 	result := p.probe(t.Context())

@@ -238,7 +238,14 @@ func (p *httpProber) send(ctx context.Context) probeResult {
 		return result
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if problem := p.compare(resp, p.request.Response); problem != "" {
+	body, err := readBody(resp, p.request.Response.BodyContains)
+	if err != nil {
+		// A site that sends its headers and then stalls has not
+		// answered. Keeping its status would make KnockAnsweredOpen read
+		// a slow gate as an open one.
+		return probeResult{reason: p.describeError(fmt.Errorf("reading the body: %w", err), hop)}
+	}
+	if problem := p.compare(resp, body, p.request.Response); problem != "" {
 		return probeResult{status: resp.StatusCode, reason: problem + landedAt(hop)}
 	}
 	return probeResult{passed: true, status: resp.StatusCode}
@@ -295,7 +302,7 @@ var localHalf = regexp.MustCompile(`\S+:\d+->`)
 // semicolons. A wrong status with the right body is a different fault
 // from a wrong status with an error page, so one problem does not hide
 // the next.
-func (p *httpProber) compare(resp *http.Response, expect ResponseExpectation) string {
+func (p *httpProber) compare(resp *http.Response, body []byte, expect ResponseExpectation) string {
 	var problems []string
 	switch {
 	case len(expect.Status) == 0 && (resp.StatusCode < 200 || resp.StatusCode > 399):
@@ -314,7 +321,7 @@ func (p *httpProber) compare(resp *http.Response, expect ResponseExpectation) st
 			problems = append(problems, fmt.Sprintf("header %s %s, want %q", name, seenValues(got), want))
 		}
 	}
-	if problem := p.compareBody(resp, expect.BodyContains); problem != "" {
+	if problem := compareBody(body, expect.BodyContains); problem != "" {
 		problems = append(problems, problem)
 	}
 	return strings.Join(problems, "; ")
@@ -334,17 +341,21 @@ func seenValues(values []string) string {
 	return "has values " + strings.Join(quoted, ", ")
 }
 
+// readBody reads the body only when a request checks it, and reads one
+// byte past the limit to tell a body of exactly the limit from a longer
+// one.
+func readBody(resp *http.Response, contains string) ([]byte, error) {
+	if contains == "" {
+		return nil, nil
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
+}
+
 // compareBody returns what is wrong with the body, or an empty string
 // when it contains the text or no text is expected.
-func (p *httpProber) compareBody(resp *http.Response, contains string) string {
+func compareBody(body []byte, contains string) string {
 	if contains == "" {
 		return ""
-	}
-	// One byte past the limit tells a body of exactly the limit from a
-	// longer one.
-	body, err := io.ReadAll(io.LimitReader(resp.Body, bodyLimit+1))
-	if err != nil {
-		return p.describeError(fmt.Errorf("reading the body: %w", err), nil)
 	}
 	if bytes.Contains(body[:min(len(body), bodyLimit)], []byte(contains)) {
 		return ""
