@@ -57,7 +57,9 @@ func newHTTPProber(expanded expandedRequest, secrets secretReader, roots *x509.C
 
 // probeTransport opens new connections for each probe, so a run
 // measures what a new visitor gets, and no idle connection stays open
-// between runs.
+// between runs. DisableKeepAlives gives every probe a new connection,
+// and the client config has no session cache, so every handshake is a
+// full one that negotiates its key exchange.
 //
 // An address dials that host in place of host, the host of the
 // request's URL. The URL is unchanged, so the Host header and the TLS
@@ -324,7 +326,34 @@ func (p *httpProber) compare(resp *http.Response, body []byte, expect ResponseEx
 	if problem := compareBody(body, expect.BodyContains); problem != "" {
 		problems = append(problems, problem)
 	}
+	if problem := compareKeyExchange(resp.TLS, expect.KeyExchange); problem != "" {
+		problems = append(problems, problem)
+	}
 	return strings.Join(problems, "; ")
+}
+
+// compareKeyExchange checks the group the handshake negotiated, by the
+// name tls.CurveID.String gives it. It reads the response's connection
+// state, not the dial, so a request through an HTTP proxy is checked too,
+// and a followed request is checked on its last connection. A response
+// with no TLS state has no key exchange to check, so it fails.
+func compareKeyExchange(state *tls.ConnectionState, want []string) string {
+	if len(want) == 0 {
+		return ""
+	}
+	if state == nil {
+		return fmt.Sprintf("no TLS handshake to check the key exchange of, expected one of %v", want)
+	}
+	got := state.CurveID.String()
+	if slices.Contains(want, got) {
+		return ""
+	}
+	// TLS 1.2 may negotiate an RSA key exchange, which names no group.
+	kind := "key exchange " + got
+	if state.CurveID == 0 {
+		kind = "RSA key exchange"
+	}
+	return fmt.Sprintf("%s %s, expected one of %v", tls.VersionName(state.Version), kind, want)
 }
 
 // seenValues describes the values a response sent for one header. A

@@ -101,3 +101,9 @@ spec:
                           bodyContains:
                             type: string
                             description: "Text the first MiB of the body must contain."
+                          keyExchange:
+                            type: array
+                            description: "TLS key exchange groups, named as Go names them, such as X25519MLKEM768. The handshake of the connection that carried the response must have negotiated one of them. With followRedirects, that is the last response's connection. An http:// request fails, because it has no handshake."
+                            items:
+                              type: string
+                              enum: [CurveP256, CurveP384, CurveP521, X25519, MLKEM1024, SecP256r1MLKEM768, X25519MLKEM768, SecP384r1MLKEM1024]

@@ -321,6 +321,35 @@ func TestAKnockNamesAClassByNameOrWithPaths(t *testing.T) {
 	}
 }
 
+// keyExchange names groups as Go prints them, so a misspelling is
+// refused when the Knock is applied and not on every run.
+func TestAKeyExchangeNamesAGroupGoKnows(t *testing.T) {
+	cases := []struct {
+		group    string
+		accepted bool
+	}{
+		{"X25519MLKEM768", true},
+		{"CurveP384", true},
+		{"x25519mlkem768", false},
+		{"CurveID(0)", false},
+	}
+	for _, one := range cases {
+		t.Run(one.group, func(t *testing.T) {
+			knock := map[string]any{
+				"apiVersion": "knock.guid.foo/v1",
+				"kind":       "Knock",
+				"metadata":   map[string]any{"name": "site", "namespace": "example"},
+				"spec": map[string]any{"requests": []any{map[string]any{
+					"name": "tls", "url": "https://example.com/",
+					"response": map[string]any{"keyExchange": []any{one.group}},
+				}}},
+			}
+
+			mustMatch(t, len(validateObject(t, knocksCRD, knock)) == 0, one.accepted)
+		})
+	}
+}
+
 // Each example decodes into the Go type knock reads it as, with every
 // field the YAML states, so the CRD and the types agree on names.
 func TestTheExamplesDecodeIntoTheirTypes(t *testing.T) {

@@ -126,11 +126,14 @@ type SecretKeySelector struct {
 
 // ResponseExpectation is what a response must be for the request to
 // pass. Status is a set: any one of them passes. Each header must have
-// exactly the value given.
+// exactly the value given. KeyExchange is a set of TLS key exchange
+// group names, as crypto/tls spells them: the handshake of the
+// connection that carried the response must have negotiated one of them.
 type ResponseExpectation struct {
 	Status       []int32           `json:"status,omitempty"`
 	Headers      map[string]string `json:"headers,omitempty"`
 	BodyContains string            `json:"bodyContains,omitempty"`
+	KeyExchange  []string          `json:"keyExchange,omitempty"`
 }
 
 // KnockStatus is what knock writes. Requests lists every request the
