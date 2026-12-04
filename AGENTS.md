@@ -1,38 +1,66 @@
 # Working on knock
 
-This repository holds the `Entrance`, `KnockClass`, and `Knock` resources
-and knock, the program that runs the requests they declare and exports
-the results to Prometheus. Alertmanager pages on the rules in
-`deploy/monitoring/`; knock has no other backend.
+`README.md` says what knock is and how to install it, `skills/` says how
+to use it, and `plans/00-design.md` is the design. This file is how to
+work on the code.
+
+Plans are in `plans/`. Read `plans/README.md` before you add, build, or
+close one.
+
+## Commands
+
+```sh
+make test                 # gofmt, untested packages, go vet, go test -race, the alert rules' tests, and the coverage gate
+make e2e                  # k3s in Docker, knock built from this checkout; needs Docker and kubectl
+make coverage-report      # coverage.html from the profile that the gate measured
+prek run --all-files      # the pre-commit hooks, which include make test-go
+claude plugin validate .  # the plugin manifests
+docker buildx bake --load # the release image, built on a workstation
+```
 
 `make test` runs every check CI runs, except the e2e job, which is
-`make e2e`.
+`make e2e`. CI also builds the kustomize base with
+`kubectl kustomize deploy`.
 
 ## Layout
 
-knock is one flat `package main`, with files grouped by prefix:
+knock is one flat `package main`, with files grouped by prefix. The
+parts are the ones that `plans/00-design.md` names:
 
+- `api_*.go`: the resources. The Go types that mirror the CRDs in
+  `deploy/*-crd.yaml`. The YAML is written by hand, and
+  `api_crd_test.go` checks it.
+- `expand.go`: the expansion. A Knock's requests crossed with its hosts,
+  its paths, and the Entrances, with each template run.
+- `reconcile*.go`, `status.go`: the controller. The reconcile loop,
+  which keeps the probe schedule, the series, and each Knock's status in
+  step with what the Knocks expand to.
+- `probe*.go`: the prober and its schedule.
+- `metrics.go`: every series, the ones the alerts read included, and
+  `deploy/monitoring/`: the `PodMonitor` and the `PrometheusRule`.
+- `leader.go`: the election, through a `Lease`.
 - `kube_*.go`: the Kubernetes API client, written against the HTTP API
   with no client-go. These files started as copies of
-  healthchecks-operator's, and `kube_store.go` is kept the same as
-  healthchecks-operator's and redis-operator's, apart from
-  `rejections`.
-- `api_*.go`: the Go types that mirror the CRDs in `deploy/*-crd.yaml`.
-  The YAML is written by hand, and `api_crd_test.go` checks it.
-- `expand.go`: a Knock's requests crossed with its hosts, its paths, and
-  the Entrances, with each template run.
-- `reconcile*.go`, `status.go`: the reconcile loop, which keeps the probe
-  schedule, the series, and each Knock's status in step with what the
-  Knocks expand to.
-- `probe*.go`: the HTTP prober and the schedule that runs the probers.
-- `metrics.go`: every series, the ones the alerts read included.
-- `leader.go`: leader election through a Lease.
+  [healthchecks-operator](https://github.com/chrisguidry/healthchecks-operator)'s,
+  and `kube_store.go` is kept the same as healthchecks-operator's and
+  [redis-operator](https://github.com/chrisguidry/redis-operator)'s,
+  apart from `rejections`.
+
+Other directories:
+
+- `deploy/` is the kustomize base, `deploy/monitoring/` the component
+  that adds the monitoring, and `deploy/examples/` one file of each
+  kind, which `api_crd_test.go` validates against the CRDs.
+- `e2e/` is the end-to-end test that `make e2e` runs.
+- `skills/` is the usage documentation, as Agent Skills, and
+  `.claude-plugin/` and `plugin.json` make the repository a plugin
+  marketplace for them.
 
 ## Tests
 
-Tests run against fakes of the real servers: `kube_server_test.go` for the
-Kubernetes API, and `httptest` servers for the sites a request reaches.
-Use them. Do not add mocks.
+Tests run against fakes of the real servers: `kube_server_test.go` for
+the Kubernetes API, and `httptest` servers for the sites a request
+reaches. Use them. Do not add mocks.
 
 The alert rules in `deploy/monitoring/prometheusrule.yaml` have promtool
 tests in `deploy/monitoring/rules_test.yaml`. `api_rules_test.go` runs
@@ -40,11 +68,23 @@ them on the promtool that `make test` downloads and pins, and skips them
 under a bare `go test`. A change to a rule's `expr` or annotations
 changes its tests in the same commit.
 
+A change to a kind changes its Go type, its CRD, and the skill that
+describes it: `skills/check-a-site/` for a field, and
+`skills/troubleshoot/` for a condition, a series, or an alert.
+
 ## Privacy
 
-This repository is public. Use example.com, example.net, and the
+This repository is public. Use `example.com`, `example.net`, and the
 documentation address ranges in examples and tests, and keep the names of
 real hosts and services out of it.
+
+## How work lands
+
+The owner pushes to `main`, and the history is linear. `main` requires
+the `All checks passed` job of `ci.yaml` from everything but an admin's
+own push, so a pull request, such as one from Dependabot with
+auto-merge on, merges once CI passes. CI runs on each push to `main` and
+each pull request.
 
 ## Releases
 

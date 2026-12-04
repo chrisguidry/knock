@@ -1,0 +1,10 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "knock",
+  "description": "Install knock, declare the Entrances, KnockClasses, and Knocks that check a site and its sign-in gate from outside, and find why a Knock fails or a knock alert fires.",
+  "author": {"name": "Chris Guidry", "url": "https://github.com/chrisguidry"},
+  "homepage": "https://github.com/chrisguidry/knock",
+  "repository": "https://github.com/chrisguidry/knock",
+  "license": "MIT",
+  "keywords": ["kubernetes", "monitoring", "http", "prometheus", "alerting", "ingress", "sign-in"]
+}
