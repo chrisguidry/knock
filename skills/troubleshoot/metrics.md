@@ -2,8 +2,8 @@
 
 Each replica serves `/metrics` and `/healthz` on the port `metrics`,
 9200 unless `METRICS_PORT` sets another. `/healthz` fails while the
-replica leads and has not yet listed what it watches. `metrics.go`
-defines every series.
+replica leads and has not yet listed what it watches. Every series is
+defined in `metrics.go`.
 
 ## Each request
 
@@ -20,25 +20,23 @@ Each request has six series, labelled `namespace`, `knock`, `host`,
 - `knock_request_duration_seconds`: how long it took, redirects and the
   body included.
 - `knock_request_config_error`: 1 when knock could not send the request
-  because of its configuration, such as a `Secret` it may not read. Such
-  a run has no status code, so it never reads as a site that did not
-  answer.
+  because of its configuration, such as a `Secret` it may not read.
 
 ## Each Knock and each host
 
 Each `Knock` has `knock_accepted` and, while accepted,
 `knock_interval_seconds`. `knock_uncovered_host{namespace, ingress, host}`
-is 1 for each `Ingress` host that no `Knock` names or reaches. The
-annotation `knock.guid.foo/exempt: <reason>` on an `Ingress` excuses its
-hosts.
+is 1 for each `Ingress` host that no `Knock` names or reaches, unless
+the annotation `knock.guid.foo/exempt: <reason>` on the `Ingress`
+excuses it.
 
-A series goes when its request, its `Knock`, or its host does. Only the
-leader exports results, so a standby's scrape holds none.
+A series is deleted when its request, its `Knock`, or its host goes
+away. Only the leader exports results.
 
 ## knock itself
 
-- `knock_leader`: 1 while this replica holds the `Lease` and does the
-  work, and 0 while it waits as a standby. `KnockAbsent` fires when no
+- `knock_leader`: 1 while this replica holds the `Lease`, and 0 while
+  it is the standby. `KnockAbsent` fires when no
   replica exports 1.
 - `knock_passes_total`: reconcile passes, labelled `cause` by what woke
   them: `start`, `event`, or `backstop`. `KnockStuck` fires when the
@@ -61,4 +59,5 @@ The `PrometheusRule` records `knock:request_success`,
 `knock:request_last_success_timestamp_seconds`,
 `knock:request_config_error`, `knock:interval_seconds`,
 `knock:accepted`, and `knock:uncovered_host`, each without the `pod`,
-`instance`, `container`, and `endpoint` labels. The alerts read these.
+`instance`, `container`, and `endpoint` labels, and the alerts read
+these.

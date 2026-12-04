@@ -5,11 +5,11 @@ description: Declare the Entrances, KnockClasses, and Knocks that check a web si
 
 # Check a site
 
-A site's checks come from three resources in the group
+You check a site with three resources in the group
 `knock.guid.foo/v1`:
 
-- An `Entrance` is a way in: the internet, the LAN address of the
-  ingress controller, or a public proxy. It is cluster-scoped.
+- An `Entrance` is a way in: the internet, the ingress controller's LAN
+  address, or a public proxy. It is cluster-scoped.
 - A `KnockClass` holds requests that many sites share, such as "this
   path shows the sign-in page". It is cluster-scoped.
 - A `Knock` names an `Ingress`, the classes to run on its hosts and on
@@ -17,9 +17,9 @@ A site's checks come from three resources in the group
   namespace.
 
 Every request runs on every host of the `Knock`'s `Ingress`, through
-every `Entrance` that carries the request's scheme. `requests.md`
-beside this file lists each field of a request.
-`deploy/examples/` in the repository has one file of each kind.
+every `Entrance` that carries the request's scheme. [`requests.md`](requests.md)
+lists each field of a request. `deploy/examples/` in the repository has
+one file of each kind.
 
 ## 1. Declare the Entrances
 
@@ -43,18 +43,20 @@ spec:
 ```
 
 An `Entrance` with an empty spec resolves each request's host as any
-visitor would. One with an `address` dials that host, or host:port, in
-place of the request's host. The URL does not change, so the `Host`
-header and the TLS server name stay the request's host, and the request
-reaches the same site by another path. An address with no port takes the
-URL's port. A followed redirect to the same host, on any port, dials the
+visitor would. An `Entrance` with an `address` dials that host, or
+host:port, in place of the request's host. An address with no port
+takes the URL's port.
+
+The URL does not change, so the `Host` header and the TLS server name
+stay the request's host. A followed redirect to the same host, on any port, dials the
 address too. A redirect to another host, such as a sign-in page on its
 own domain, resolves that host as any visitor would.
 
-`tlsVerify: false` accepts any certificate from the request's own host,
-for an address whose certificate does not name the hosts behind it. A
-redirect to another host verifies that host's certificate. `schemes`
-lists what the `Entrance` carries, `http`, `https`, or both when empty.
+`tlsVerify: false` accepts any certificate for the request's own host,
+whether or not the `Entrance` sets an `address`. Use it for an address whose certificate does not name the hosts behind
+it. A redirect to another host still verifies that host's certificate.
+`schemes` lists what the `Entrance` carries: `http`, `https`, or both
+when empty.
 
 ## 2. Declare the classes that sites share
 
@@ -74,20 +76,16 @@ spec:
         bodyContains: '<form action="/sign-in"'
 ```
 
-A request's `name`, `url`, header values, and the response's `headers`
-and `bodyContains` are Go templates. They read two fields: `.Host`, a
-host of the `Knock`'s `Ingress`, and `.Path`, a path the `Knock` gives
-the class. A template that reads any other field refuses the `Knock`.
-
-A request's `name` names it in the series and in the `Passing`
-condition, so it must be unique on each host and `Entrance` once its
-template runs. A class that runs on several paths puts `{{.Path}}` in
-its name.
+A request's `name` and several of its other fields are
+[Go templates](https://pkg.go.dev/text/template) that read `.Host` and
+`.Path`. A class that runs on several paths puts `{{.Path}}` in its
+`name`, because the name must be unique on each host and `Entrance`.
+`requests.md` lists the fields that take templates.
 
 `gate: true` marks a request that proves a sign-in gate stands in front
 of the site. When it fails with a 2xx or 3xx answer, the site answered
-and its gate may be gone, and `KnockAnsweredOpen` pages within minutes.
-Any other answer that fails waits for a second failed run.
+and its gate may be gone, so `KnockAnsweredOpen` pages within minutes.
+Any other failed answer waits for a second failed run.
 
 `deploy/examples/knockclasses.yaml` also has `https-redirect`, which
 expects plain http to answer `301` or `308` with a `Location` on https.
@@ -116,18 +114,18 @@ spec:
         status: [200]
 ```
 
-- `ingressRef` names an `Ingress` in the `Knock`'s namespace, and its
-  rules' hosts are the hosts the requests run on. A wildcard host such
-  as `*.example.com` names no host to send to, so it is left out. A
-  `Knock` with no `Ingress` runs each request once, and the URL names
-  its host.
+- `ingressRef` names an `Ingress` in the `Knock`'s namespace. The
+  requests run on the hosts of its rules. A wildcard host such as
+  `*.example.com` names no host to send to, so knock leaves it out. A
+  `Knock` with no `Ingress` runs each request once, on the host its URL
+  names.
 - `interval` is how often each request runs: `5m` unless set, and at
   least `1m`.
 - `classes` names each class, alone or with the `paths` to run it on. A
   class with no paths runs on `/`.
-- `skipEntrances` names `Entrance` objects this `Knock` does not go
-  through, each with the reason. A skip of an `Entrance` that does not
-  exist skips nothing, and the `Accepted` message notes it.
+- `skipEntrances` names each `Entrance` this `Knock` does not go
+  through, with the reason. A skip of an `Entrance` that does not exist
+  skips nothing, and the `Accepted` message notes it.
 - `requests` are the `Knock`'s own, with the same fields as a class's.
   Their `.Path` is `/`.
 
@@ -140,9 +138,9 @@ again on the next pass.
 kubectl -n example get knock site -o wide
 ```
 
-`ACCEPTED` is `True` when the `Knock` expanded to requests, and
-`PASSING` is `True` when every request passed on its last run. The wide
-output adds the reason of each. When either is not `True`, follow the
+`ACCEPTED` is `True` when the `Knock` expanded to requests. `PASSING`
+is `True` when every request passed on its last run. The wide output
+adds the reason of each. When either is not `True`, follow the
 `troubleshoot` skill.
 
 `status.requests` lists every request the `Knock` runs, with its host,
@@ -154,8 +152,7 @@ kubectl -n example get knock site -o jsonpath='{range .status.requests[*]}{.entr
 
 ## Send a header from a Secret
 
-A header takes its value from a key of a `Secret` in the `Knock`'s
-namespace:
+A header can take its value from a key of a `Secret`:
 
 ```yaml
 headers:
@@ -172,24 +169,24 @@ Label the `Secret` first:
 kubectl -n example label secret probe-token knock.guid.foo/readable=true
 ```
 
-knock sends a `Secret`'s value only when the `Secret` is labelled
-`knock.guid.foo/readable: "true"`, and a header that names any other
-`Secret` fails its request as a config error. RBAC cannot limit a get to
-some `Secret` objects, so knock's `ServiceAccount` can read every
-`Secret` in the cluster, and anyone who may create a `Knock` could
-otherwise have knock send a `Secret` of the `Knock`'s namespace to a
-host of their choosing. The label is the `Secret` owner's consent. A
-`Knock` reads `Secret` objects only in its own namespace.
+knock sends a `Secret`'s value only when the `Secret` has the label
+`knock.guid.foo/readable: "true"`. A header that names any other
+`Secret` fails its request as a config error. A `Knock` reads `Secret`
+objects only in its own namespace.
+
+knock's `ServiceAccount` can read every `Secret` in the cluster. Without
+the label, anyone who may create a `Knock` could have knock send any
+`Secret` of that namespace to any host.
 
 knock reads the `Secret` on every run, so a rotated value takes effect
-on the next one.
+on the next run.
 
 ## Cover every Ingress host
 
 knock exports `knock_uncovered_host{namespace, ingress, host}` as 1 for
-each `Ingress` host that no `Knock` names or reaches, and
-`KnockUncoveredHost` warns after 30 minutes. Either add a `Knock` for
-the `Ingress`, or excuse its hosts with the reason:
+each `Ingress` host that no `Knock` names or reaches.
+`KnockUncoveredHost` warns after 30 minutes. Add a `Knock` for the
+`Ingress`, or excuse its hosts with the reason:
 
 ```sh
 kubectl -n example annotate ingress internal-tool knock.guid.foo/exempt="reached only from the VPN"
@@ -197,15 +194,13 @@ kubectl -n example annotate ingress internal-tool knock.guid.foo/exempt="reached
 
 ## Require a post-quantum key exchange
 
-`response.keyExchange` is the set of TLS key exchange groups that pass,
-named as Go's `tls.CurveID` names them:
+`response.keyExchange` lists the TLS key exchange groups that pass, by
+the names of Go's [`tls.CurveID`](https://pkg.go.dev/crypto/tls#CurveID):
 
 ```yaml
 response:
   keyExchange: [X25519MLKEM768]
 ```
 
-The handshake must have negotiated one of them, so a server that falls
-back to a classical group, or to TLS 1.2, fails the request. With
-`followRedirects`, knock checks the last hop. A request to an `http://`
-URL fails, because it has no handshake to check.
+A server that falls back to a classical group, or to TLS 1.2, fails the
+request. `requests.md` says how it treats redirects and `http://` URLs.

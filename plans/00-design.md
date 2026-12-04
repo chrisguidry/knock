@@ -1,6 +1,6 @@
 # Design
 
-knock checks, from outside, that each web site of a
+knock checks from outside that each web site of a
 [Kubernetes](https://kubernetes.io/) cluster answers, and that the
 sign-in gate in front of a site is still closed. It sends the HTTP
 requests that its resources declare, on an interval, and exports each
@@ -11,77 +11,78 @@ results page through
 ## Why
 
 A site behind a sign-in gate can fail in two ways. It can stop
-answering, which its users notice soon. Or it can answer without its
-gate, after a change to an `Ingress`, a proxy, or the application, and
-show what the gate guarded to anyone. Nothing that runs inside the
-cluster sees the second failure, because the application is healthy.
-knock asks each site what a visitor would get, through each way in that
-a visitor can take, and pages when the answer is wrong.
+answering, which its users notice soon. Or a change to an `Ingress`, a
+proxy, or the application can remove the gate, and the site shows what
+the gate guarded to anyone. Nothing inside the cluster sees the second
+failure, because the application is healthy. knock requests each site
+the way a visitor would, through each way in, and pages when the answer
+is wrong.
 
-It is for whoever runs sites from a cluster's `Ingress` objects and
-already runs Prometheus and Alertmanager. knock has no other backend:
-no database, no dashboard, and no notifier of its own.
+knock is for people who serve sites through a cluster's `Ingress`
+objects and already run Prometheus and Alertmanager. It has no database,
+no dashboard, and no notifier of its own.
 
 ## Principles
 
 - **A check is what a visitor gets.** Each run opens a new connection
-  and makes a full TLS handshake, so a result never comes from a
+  and makes a full TLS handshake. A result never comes from a
   connection or a session that an earlier run left open.
-- **A gate that answers open pages at once.** A site that does not
-  answer, or answers wrong, pages only after two failed runs in a row,
-  so one failed run that the next run recovers from pages nothing. A
-  site that answers without its gate shows what the gate guarded, so
-  it does not wait for a second run.
-- **A failure is sorted by what the request got.** No answer, an answer
-  that failed its expectations, an open gate, and a request that knock
-  could not send each page as a different alert, because each one needs
-  a different person to act.
+- **An open gate pages at once.** A site that does not answer, or
+  answers wrong, pages only after two failed runs in a row. One failed
+  run that the next run recovers from pages nothing. A site that
+  answers without its gate exposes what the gate guarded, so its alert
+  does not wait for a second run.
+- **Each kind of failure has its own alert.** No answer, a wrong
+  answer, an open gate, and a request that knock could not send each
+  fire a different alert, because each needs a different person to act.
 - **An alert is about a request, not a pod.** The alert rules drop the
-  pod from each series, so a failover from one replica to another
-  neither resolves a page nor restarts its wait.
+  pod from each series. A failover from one replica to another neither
+  resolves a page nor restarts its wait.
 - **A Knock runs all of what it declares or none of it.** The first
-  problem in a Knock refuses the whole Knock, and a Knock that was
-  accepted keeps its last accepted requests for a while after a refusal,
-  so a change made in two steps does not resolve a page.
+  problem in a Knock refuses the whole Knock. A Knock that was accepted
+  keeps running its last accepted requests for 15 minutes after a
+  refusal, so a change made in two steps does not resolve a page.
 - **knock sends a `Secret` only with its owner's consent.** RBAC cannot
-  limit a get to some `Secret` objects, so a label on the `Secret` is
-  the consent, and a header that names any other `Secret` fails.
+  limit a get to some `Secret` objects. The owner consents by putting a
+  label on the `Secret`, and a header that names any other `Secret`
+  fails.
 - **Every `Ingress` host is covered or excused.** A host that no Knock
-  checks is itself an alert, until someone adds a Knock or writes on the
+  checks fires an alert, until someone adds a Knock or writes on the
   `Ingress` why it needs none.
-- **The pod keeps no state.** Each replica reads everything from the
-  API server when it starts to lead. What a new leader needs to keep an
-  outage's age is in each Knock's status.
+- **The pod keeps no state.** A replica reads everything from the API
+  server when it starts to lead. Each Knock's status records when each
+  failing request last passed, so a new leader measures an outage from
+  the same time.
 
 ## Architecture
 
 **The resources.** An `Entrance` is a way in to the sites: the internet,
 the ingress controller's address on the local network, or a public
-proxy. A `KnockClass` holds requests that many sites share. A `Knock`
+proxy. A `KnockClass` contains requests that many sites share. A `Knock`
 names one site's `Ingress`, the classes to run on its hosts and paths,
-and requests of its own. The two shared kinds are cluster-scoped, and a
-`Knock` lives beside the `Ingress` it checks.
+and requests of its own. `Entrance` and `KnockClass` are cluster-scoped,
+and a `Knock` lives beside the `Ingress` it checks.
 
 **The expansion.** Each `Knock` expands to a list of requests: each of
 its requests on each host of its `Ingress`, through each `Entrance` that
-carries the request's scheme. The expansion is a pure function of the
-resources, so a change to any of them expands the `Knock` again on the
-next pass.
+carries the request's scheme, `http` or `https`. The expansion depends
+only on the resources, so a change to any of them expands the `Knock`
+again on the next reconcile pass.
 
 **The controller.** The leader's reconcile loop keeps the schedule, the
 series, and each `Knock`'s status in step with what the Knocks expand
 to.
 
 **The prober and its schedule.** The schedule runs each expanded request
-on its `Knock`'s interval, a bounded number at a time, and the prober
-sends one request and judges the answer.
+on its `Knock`'s interval, a bounded number at a time. The prober sends
+one request and judges the answer.
 
 **The metrics and the alert rules.** knock exports one set of series
-for each expanded request. The alert rules, which ship beside knock for
-the [Prometheus Operator](https://prometheus-operator.dev/), decide what
-pages. knock itself decides nothing about paging.
+for each expanded request. The alert rules ship beside knock for the
+[Prometheus Operator](https://prometheus-operator.dev/), and they decide
+what pages.
 
-**The election.** Two replicas run, and the one that holds a `Lease`
-sends the requests and exports the results. The other waits, so one
-node that fails stops no check for longer than the `Lease` takes to
-pass.
+**The election.** Two replicas run. The one that holds a `Lease` sends
+the requests and exports the results, and the other waits. When the
+leader's node fails, the other replica takes the `Lease` once it
+expires, so checks stop for at most that long.
