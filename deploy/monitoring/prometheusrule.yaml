@@ -56,7 +56,8 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "{{ $labels.host }} answered {{ $labels.request }} without its gate"
+            summary: "A site answered without its gate"
+            subject: "{{ $labels.host }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
 
         # A request is down once its last success is more than two of its
@@ -80,7 +81,8 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "{{ $labels.host }} is down through {{ $labels.entrance }}"
+            summary: "A site is down"
+            subject: "{{ $labels.host }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
 
         # The same wait as KnockDown, for an answer that failed and that
@@ -107,7 +109,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.host }} answered {{ $labels.request }} unexpectedly"
+            summary: "A site answered unexpectedly"
+            subject: "{{ $labels.host }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, on two runs in a row. The Knock's Passing condition says what was wrong."
 
         # The request says nothing about its site, so this warns and
@@ -118,7 +121,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "knock cannot send {{ $labels.request }} to {{ $labels.host }}"
+            summary: "knock cannot send a request"
+            subject: "{{ $labels.host }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} cannot be sent because of its configuration, such as a Secret that is missing or not labelled knock.guid.foo/readable: \"true\", or an Entrance address that is not a host. The Knock's Passing condition says which."
 
         # knock_interval_seconds is the Knock's own interval, so a Knock
@@ -132,7 +136,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.request }} on {{ $labels.host }} has not run in two intervals"
+            summary: "A request has not run in two intervals"
+            subject: "{{ $labels.host }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }}: the request \"{{ $labels.request }}\" to {{ $labels.host }} through Entrance {{ $labels.entrance }} has not finished a run in twice its interval. knock's log says why."
 
         - alert: KnockNotAccepted
@@ -141,7 +146,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "Knock {{ $labels.namespace }}/{{ $labels.knock }} is not accepted"
+            summary: "A Knock is not accepted"
+            subject: "{{ $labels.namespace }}/{{ $labels.knock }}"
             description: "Knock {{ $labels.namespace }}/{{ $labels.knock }} is not accepted. Its Accepted condition says why: it does not decode, a class, an Entrance, or the Ingress it names is missing, two requests share a name, or it expands to nothing. It runs the requests it last accepted for a while, then none."
 
         - alert: KnockUncoveredHost
@@ -150,7 +156,8 @@ spec:
           labels:
             severity: warning
           annotations:
-            summary: "{{ $labels.host }} has no Knock"
+            summary: "A host has no Knock"
+            subject: "{{ $labels.host }}"
             description: "Ingress {{ $labels.namespace }}/{{ $labels.ingress }} serves {{ $labels.host }}, and no Knock names the Ingress or sends a request to the host. Add a Knock, or annotate the Ingress with knock.guid.foo/exempt and the reason it needs none."
 
         # knock_leader is 1 on the one replica that holds the Lease and
@@ -179,5 +186,6 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "knock's leader {{ $labels.pod }} has stopped its passes"
+            summary: "knock's leader has stopped its passes"
+            subject: "{{ $labels.namespace }}/{{ $labels.pod }}"
             description: "Pod {{ $labels.namespace }}/{{ $labels.pod }} holds knock's Lease and has finished no reconcile pass in five minutes, so no Knock changes and no request starts or stops. Its log says what it last did."

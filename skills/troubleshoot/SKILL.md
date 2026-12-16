@@ -53,6 +53,15 @@ Each alert is about a request, not a pod. The `PrometheusRule` records
 each series without its pod labels, so a failover from one replica to
 the other neither resolves an alert nor restarts its wait.
 
+Each alert's `summary` is the same for every alert of its rule, so it
+can title a group of them. The `subject` annotation names what one
+alert is about: the host for a request's alerts and `KnockUncoveredHost`,
+the `Knock` for `KnockNotAccepted`, and the leader's pod for
+`KnockStuck`. The `description` names the rest, such as the request,
+the `Entrance`, and the `Knock`. `KnockDown` fires once for each
+request and `Entrance`, so an outage of one host through two
+`Entrance`s is two alerts with the same subject.
+
 | Alert | Fires when | Look at |
 | --- | --- | --- |
 | `KnockAnsweredOpen` | A gate request failed with a 2xx or 3xx: the site answered, and the gate may be gone. | The site itself, now. `Passing` says what was wrong. |

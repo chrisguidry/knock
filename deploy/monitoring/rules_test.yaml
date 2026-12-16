@@ -43,11 +43,13 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "/ is gated", entrance: lan, gate: "true"}
             exp_annotations:
-              summary: "example.com answered / is gated without its gate"
+              summary: "A site answered without its gate"
+              subject: "example.com"
               description: "Knock example/site: the request \"/ is gated\" to example.com through Entrance lan is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "/old is gated", entrance: lan, gate: "true"}
             exp_annotations:
-              summary: "example.com answered /old is gated without its gate"
+              summary: "A site answered without its gate"
+              subject: "example.com"
               description: "Knock example/site: the request \"/old is gated\" to example.com through Entrance lan is a gate request, and got a 2xx or 3xx answer that failed its expectations. The Knock's Passing condition says what was wrong."
       - eval_time: 4m
         alertname: KnockDown
@@ -84,7 +86,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "example.com is down through lan"
+              summary: "A site is down"
+              subject: "example.com"
               description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
 
   # An hourly Knock tolerates one failed run as the default interval
@@ -119,7 +122,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: hourly, host: example.com, request: "outage", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "example.com is down through lan"
+              summary: "A site is down"
+              subject: "example.com"
               description: "Knock example/hourly: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
 
   # A failover moves an outage's series from knock-a to knock-b at 14m,
@@ -149,21 +153,24 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "example.com is down through lan"
+              summary: "A site is down"
+              subject: "example.com"
               description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
       - eval_time: 14m
         alertname: KnockDown
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "example.com is down through lan"
+              summary: "A site is down"
+              subject: "example.com"
               description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
       - eval_time: 15m
         alertname: KnockDown
         exp_alerts:
           - exp_labels: {severity: critical, namespace: example, knock: site, host: example.com, request: "outage", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "example.com is down through lan"
+              summary: "A site is down"
+              subject: "example.com"
               description: "Knock example/site: the request \"outage\" to example.com through Entrance lan got no answer or a 5xx on two runs in a row. The Knock's Passing condition has the error."
 
   # A failed answer that is not an open gate waits for a second failed
@@ -193,11 +200,13 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "/api asks for a token", entrance: lan, gate: "true"}
             exp_annotations:
-              summary: "example.com answered /api asks for a token unexpectedly"
+              summary: "A site answered unexpectedly"
+              subject: "example.com"
               description: "Knock example/site: the request \"/api asks for a token\" to example.com through Entrance lan got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, on two runs in a row. The Knock's Passing condition says what was wrong."
           - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "http redirects", entrance: direct, gate: "false"}
             exp_annotations:
-              summary: "example.com answered http redirects unexpectedly"
+              summary: "A site answered unexpectedly"
+              subject: "example.com"
               description: "Knock example/site: the request \"http redirects\" to example.com through Entrance direct got an answer that failed its expectations, such as a redirect to the wrong place or a missing header, on two runs in a row. The Knock's Passing condition says what was wrong."
       - eval_time: 13m
         alertname: KnockDown
@@ -224,7 +233,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "token", entrance: lan, gate: "true"}
             exp_annotations:
-              summary: "knock cannot send token to example.com"
+              summary: "knock cannot send a request"
+              subject: "example.com"
               description: "Knock example/site: the request \"token\" to example.com through Entrance lan cannot be sent because of its configuration, such as a Secret that is missing or not labelled knock.guid.foo/readable: \"true\", or an Entrance address that is not a host. The Knock's Passing condition says which."
       - eval_time: 12m
         alertname: KnockDown
@@ -252,7 +262,8 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: example, knock: site, host: example.com, request: "home", entrance: lan, gate: "false"}
             exp_annotations:
-              summary: "home on example.com has not run in two intervals"
+              summary: "A request has not run in two intervals"
+              subject: "example.com"
               description: "Knock example/site: the request \"home\" to example.com through Entrance lan has not finished a run in twice its interval. knock's log says why."
 
   - interval: 1m
@@ -267,14 +278,16 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, namespace: example, knock: broken}
             exp_annotations:
-              summary: "Knock example/broken is not accepted"
+              summary: "A Knock is not accepted"
+              subject: "example/broken"
               description: "Knock example/broken is not accepted. Its Accepted condition says why: it does not decode, a class, an Entrance, or the Ingress it names is missing, two requests share a name, or it expands to nothing. It runs the requests it last accepted for a while, then none."
       - eval_time: 31m
         alertname: KnockUncoveredHost
         exp_alerts:
           - exp_labels: {severity: warning, namespace: example, ingress: forgotten, host: forgotten.example.com}
             exp_annotations:
-              summary: "forgotten.example.com has no Knock"
+              summary: "A host has no Knock"
+              subject: "forgotten.example.com"
               description: "Ingress example/forgotten serves forgotten.example.com, and no Knock names the Ingress or sends a request to the host. Add a Knock, or annotate the Ingress with knock.guid.foo/exempt and the reason it needs none."
 
   # knock pages when no replica leads, and not while a standby waits
@@ -323,5 +336,6 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, namespace: knock, pod: knock-a}
             exp_annotations:
-              summary: "knock's leader knock-a has stopped its passes"
+              summary: "knock's leader has stopped its passes"
+              subject: "knock/knock-a"
               description: "Pod knock/knock-a holds knock's Lease and has finished no reconcile pass in five minutes, so no Knock changes and no request starts or stops. Its log says what it last did."
