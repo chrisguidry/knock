@@ -58,7 +58,7 @@ func TestHTTPProbeChecksTheKeyExchange(t *testing.T) {
 			&tls.Config{CurvePreferences: classical}, true, []string{"X25519MLKEM768"},
 			"TLS 1.3 key exchange X25519, expected one of [X25519MLKEM768]"},
 		{"TLS 1.2 fails",
-			&tls.Config{MaxVersion: tls.VersionTLS12}, false, []string{"X25519MLKEM768"},
+			&tls.Config{MaxVersion: tls.VersionTLS12, CurvePreferences: classical}, false, []string{"X25519MLKEM768"},
 			"TLS 1.2 key exchange X25519, expected one of [X25519MLKEM768]"},
 	}
 	for _, one := range cases {
