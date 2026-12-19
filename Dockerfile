@@ -1,7 +1,7 @@
 # knock's image is one static Go binary. knock holds cluster credentials
 # and reads Secrets, so the image has no shell, no libc, and no tools.
 
-FROM golang:1.27.4-bookworm AS build
+FROM golang:1.27.5-bookworm AS build
 WORKDIR /src
 # The module files come first, so a source change reuses the cached
 # download layer.
